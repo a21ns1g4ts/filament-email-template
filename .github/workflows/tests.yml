@@ -65,7 +65,7 @@ jobs:
 
       - name: Execute tests
         if: matrix.os != 'ubuntu-latest' || matrix.stability != 'prefer-stable'
-        run: vendor/bin/pest --ci
+        run: vendor/bin/pest --ci --no-coverage
 
       - name: Execute tests with coverage
         if: matrix.os == 'ubuntu-latest' && matrix.stability == 'prefer-stable'
