@@ -144,3 +144,23 @@ it('registers resource through plugin without leaking to other panels', function
     expect($panelWithPlugin->getResources())->toContain(EmailTemplateResource::class)
         ->and($panelWithoutPlugin->getResources())->not->toContain(EmailTemplateResource::class);
 });
+
+it('protects system templates when protectSystemTemplates is enabled', function (): void {
+    $systemTemplate = new EmailTemplate(['is_system' => true, 'event_key' => 'auth.password-reset']);
+    $customTemplate = new EmailTemplate(['is_system' => false, 'event_key' => 'custom.welcome']);
+
+    $plugin = FilamentEmailTemplatePlugin::make()->protectSystemTemplates(true);
+
+    expect($plugin->isProtectedSystemTemplate($systemTemplate))->toBeTrue()
+        ->and($plugin->isProtectedSystemTemplate($customTemplate))->toBeFalse();
+
+    $plugin->protectSystemTemplates(false);
+    expect($plugin->isProtectedSystemTemplate($systemTemplate))->toBeFalse();
+});
+
+it('bundles unlayer pt-BR translations in the package', function (): void {
+    $path = __DIR__ . '/../resources/lang/unlayer/pt-BR.json';
+
+    expect(file_exists($path))->toBeTrue()
+        ->and(json_decode((string) file_get_contents($path), true))->toBeArray();
+});

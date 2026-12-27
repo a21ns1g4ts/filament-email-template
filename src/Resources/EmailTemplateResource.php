@@ -12,6 +12,7 @@ use A21ns1g4ts\FilamentEmailTemplate\Services\EmailTemplateCatalog;
 use A21ns1g4ts\FilamentEmailTemplate\Services\EmailTemplateRenderer;
 use A21ns1g4ts\FilamentEmailTemplate\Services\HtmlBeautifierService;
 use A21ns1g4ts\FilamentEmailTemplate\Services\UnlayerDesignCompiler;
+use A21ns1g4ts\FilamentEmailTemplate\Widgets\EmailTemplateStatsWidget;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
@@ -19,6 +20,7 @@ use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
+use Filament\Actions\ViewAction;
 use Filament\Forms\Components\CodeEditor;
 use Filament\Forms\Components\CodeEditor\Enums\Language;
 use Filament\Forms\Components\Select;
@@ -110,6 +112,13 @@ class EmailTemplateResource extends Resource
         return ['name', 'slug', 'subject', 'event_key'];
     }
 
+    public static function getWidgets(): array
+    {
+        return [
+            EmailTemplateStatsWidget::class,
+        ];
+    }
+
     public static function form(Schema $schema): Schema
     {
         /** @var array<string, string> $categories */
@@ -121,6 +130,7 @@ class EmailTemplateResource extends Resource
             ->components([
                 Tabs::make('EmailTemplateTabs')
                     ->columnSpanFull()
+                    ->disabled(fn (?EmailTemplate $record): bool => $record instanceof EmailTemplate && FilamentEmailTemplatePlugin::get()->isProtectedSystemTemplate($record))
                     ->tabs([
                         Tabs\Tab::make('Conteúdo')
                             ->icon('heroicon-o-code-bracket')
@@ -186,8 +196,66 @@ class EmailTemplateResource extends Resource
                                             ->icon('heroicon-o-paint-brush')
                                             ->color('primary')
                                             ->url(fn (?EmailTemplate $record): ?string => $record instanceof EmailTemplate ? static::getUrl('designer', ['record' => $record]) : null)
-                                            ->visible(fn (?EmailTemplate $record): bool => $record instanceof EmailTemplate),
+                                            ->visible(fn (?EmailTemplate $record): bool => $record instanceof EmailTemplate && ! FilamentEmailTemplatePlugin::get()->isProtectedSystemTemplate($record)),
+
+                                        Action::make('restoreDefault')
+                                            ->label('Restaurar Padrão')
+                                            ->icon('heroicon-o-arrow-path')
+                                            ->color('gray')
+                                            ->requiresConfirmation()
+                                            ->modalHeading('Restaurar Template Padrão')
+                                            ->modalDescription('Deseja substituir o conteúdo atual pelo template padrão em blocos deste evento?')
+                                            ->visible(fn (?EmailTemplate $record): bool => $record instanceof EmailTemplate && filled($record->event_key) && ! FilamentEmailTemplatePlugin::get()->isProtectedSystemTemplate($record))
+                                            ->action(function (callable $set, ?EmailTemplate $record): void {
+                                                if (! $record instanceof EmailTemplate || blank($record->event_key)) {
+                                                    return;
+                                                }
+
+                                                $definition = collect(app(EmailTemplateCatalog::class)->definitions())
+                                                    ->firstWhere('key', $record->event_key);
+
+                                                if (! is_array($definition)) {
+                                                    Notification::make()
+                                                        ->title('Padrão não encontrado')
+                                                        ->warning()
+                                                        ->send();
+
+                                                    return;
+                                                }
+
+                                                $record->update([
+                                                    'subject' => $definition['subject'],
+                                                    'preview_text' => $definition['preview_text'],
+                                                    'design' => $definition['design'],
+                                                    'html' => $definition['html'],
+                                                ]);
+
+                                                $set('subject', $definition['subject']);
+                                                $set('preview_text', $definition['preview_text']);
+                                                $set('html', app(HtmlBeautifierService::class)->format((string) $definition['html']));
+
+                                                Notification::make()
+                                                    ->title('Template restaurado!')
+                                                    ->success()
+                                                    ->send();
+                                            }),
                                     ]),
+                            ]),
+
+                        Tabs\Tab::make('Prévia ao Vivo')
+                            ->icon('heroicon-o-eye')
+                            ->schema([
+                                ViewField::make('live_preview')
+                                    ->hiddenLabel()
+                                    ->view('filament-email-template::components.live-preview-tab'),
+                            ]),
+
+                        Tabs\Tab::make('Dicionário')
+                            ->icon('heroicon-o-book-open')
+                            ->schema([
+                                ViewField::make('dictionary')
+                                    ->hiddenLabel()
+                                    ->view('filament-email-template::components.dictionary-tab'),
                             ]),
 
                         Tabs\Tab::make('Configurações')
@@ -325,20 +393,79 @@ class EmailTemplateResource extends Resource
                     ->label('Designer')
                     ->icon('heroicon-o-paint-brush')
                     ->color('primary')
-                    ->url(fn (EmailTemplate $record): string => static::getUrl('designer', ['record' => $record])),
+                    ->url(fn (EmailTemplate $record): string => static::getUrl('designer', ['record' => $record]))
+                    ->hidden(fn (EmailTemplate $record): bool => FilamentEmailTemplatePlugin::get()->isProtectedSystemTemplate($record)),
 
                 ActionGroup::make([
-                    EditAction::make(),
+                    ViewAction::make(),
+                    EditAction::make()
+                        ->hidden(fn (EmailTemplate $record): bool => FilamentEmailTemplatePlugin::get()->isProtectedSystemTemplate($record)),
 
                     Action::make('preview')
                         ->label('Visualizar')
                         ->icon('heroicon-o-eye')
                         ->modalHeading(fn (EmailTemplate $record): string => "Pré-visualização: {$record->name}")
                         ->modalContent(fn (EmailTemplate $record): View => view('filament-email-template::components.preview-modal', [
-                            'html' => app(EmailTemplateRenderer::class)->render($record),
-                            'subject' => app(EmailTemplateRenderer::class)->renderString((string) ($record->subject ?? $record->name)),
+                            'html' => app(EmailTemplateRenderer::class)->render($record, (array) config('filament-email-template.sample_variables', [])),
+                            'subject' => app(EmailTemplateRenderer::class)->renderString((string) ($record->subject ?? $record->name), (array) config('filament-email-template.sample_variables', [])),
                         ]))
                         ->modalSubmitAction(false),
+
+                    Action::make('duplicate')
+                        ->label('Duplicar')
+                        ->icon('heroicon-o-document-duplicate')
+                        ->color('gray')
+                        ->action(function (EmailTemplate $record): void {
+                            $clone = $record->replicate([
+                                'is_default',
+                                'is_system',
+                                'sent_count',
+                                'last_tested_at',
+                            ]);
+                            $clone->name = "{$record->name} (Cópia)";
+                            $clone->slug = "{$record->slug}-copia-" . Str::lower(Str::random(4));
+                            $clone->is_default = false;
+                            $clone->is_system = false;
+                            $clone->sent_count = 0;
+                            $clone->save();
+
+                            Notification::make()
+                                ->title('Template duplicado!')
+                                ->success()
+                                ->send();
+                        }),
+
+                    Action::make('restoreDefault')
+                        ->label('Restaurar padrão')
+                        ->icon('heroicon-o-arrow-path')
+                        ->color('gray')
+                        ->requiresConfirmation()
+                        ->visible(fn (EmailTemplate $record): bool => filled($record->event_key) && ! FilamentEmailTemplatePlugin::get()->isProtectedSystemTemplate($record))
+                        ->action(function (EmailTemplate $record): void {
+                            $definition = collect(app(EmailTemplateCatalog::class)->definitions())
+                                ->firstWhere('key', $record->event_key);
+
+                            if (! is_array($definition)) {
+                                Notification::make()
+                                    ->title('Padrão não encontrado')
+                                    ->warning()
+                                    ->send();
+
+                                return;
+                            }
+
+                            $record->update([
+                                'subject' => $definition['subject'],
+                                'preview_text' => $definition['preview_text'],
+                                'design' => $definition['design'],
+                                'html' => $definition['html'],
+                            ]);
+
+                            Notification::make()
+                                ->title('Template restaurado!')
+                                ->success()
+                                ->send();
+                        }),
 
                     Action::make('sendTest')
                         ->label('Enviar teste')
@@ -350,7 +477,7 @@ class EmailTemplateResource extends Resource
                                 ->required(),
                         ])
                         ->action(function (EmailTemplate $record, array $data): void {
-                            Mail::to((string) $data['email'])->send(new TemplatedEmailMail($record));
+                            Mail::to((string) $data['email'])->send(new TemplatedEmailMail($record, (array) config('filament-email-template.sample_variables', [])));
                             $record->forceFill(['last_tested_at' => now()])->save();
 
                             Notification::make()
@@ -362,7 +489,7 @@ class EmailTemplateResource extends Resource
                     Action::make('setDefault')
                         ->label('Definir como padrão')
                         ->icon('heroicon-o-star')
-                        ->visible(fn (EmailTemplate $record): bool => filled($record->event_key) && ! $record->is_default)
+                        ->visible(fn (EmailTemplate $record): bool => filled($record->event_key) && ! $record->is_default && ! FilamentEmailTemplatePlugin::get()->isProtectedSystemTemplate($record))
                         ->action(function (EmailTemplate $record): void {
                             app(EmailTemplateCatalog::class)->setDefault($record);
 
@@ -372,7 +499,8 @@ class EmailTemplateResource extends Resource
                                 ->send();
                         }),
 
-                    DeleteAction::make(),
+                    DeleteAction::make()
+                        ->hidden(fn (EmailTemplate $record): bool => FilamentEmailTemplatePlugin::get()->isProtectedSystemTemplate($record)),
                 ]),
             ])
             ->toolbarActions([
@@ -389,6 +517,7 @@ class EmailTemplateResource extends Resource
         return [
             'index' => Pages\ListEmailTemplates::route('/'),
             'create' => Pages\CreateEmailTemplate::route('/create'),
+            'view' => Pages\ViewEmailTemplate::route('/{record}'),
             'edit' => Pages\EditEmailTemplate::route('/{record}/edit'),
             'designer' => Pages\DesignEmailTemplate::route('/{record}/designer'),
         ];

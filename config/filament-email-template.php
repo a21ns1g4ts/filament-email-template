@@ -108,8 +108,55 @@ return [
         'user_name' => 'Nome do usuário',
         'user_email' => 'E-mail do usuário',
         'app_name' => 'Nome da aplicação',
+        'company_name' => 'Nome da empresa / workspace',
+        'inviter_name' => 'Nome de quem convidou',
         'action_url' => 'URL do botão de ação',
         'current_date' => 'Data atual',
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Variable Dictionary Groups
+    |--------------------------------------------------------------------------
+    | Grouped variable cards displayed in the Dictionary tab inside the editor.
+    */
+    'variable_groups' => [
+        [
+            'title' => 'Usuário & Autenticação',
+            'icon' => 'heroicon-m-user',
+            'color' => 'primary',
+            'variables' => [
+                'user_name' => 'Nome completo do usuário',
+                'user_email' => 'Endereço de e-mail do usuário',
+                'action_url' => 'Link de ação (verificação, reset, convite)',
+            ],
+        ],
+        [
+            'title' => 'Aplicação & Equipe',
+            'icon' => 'heroicon-m-building-office-2',
+            'color' => 'success',
+            'variables' => [
+                'app_name' => 'Nome da aplicação',
+                'company_name' => 'Nome da empresa / workspace',
+                'inviter_name' => 'Nome de quem enviou o convite',
+                'current_date' => 'Data atual (DD/MM/AAAA)',
+            ],
+        ],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Sample Variables (Preview & Test Emails)
+    |--------------------------------------------------------------------------
+    */
+    'sample_variables' => [
+        'user_name' => 'Maria Silva',
+        'user_email' => 'maria@example.test',
+        'app_name' => env('APP_NAME', 'Application'),
+        'company_name' => 'Acme Ltda',
+        'inviter_name' => 'João Souza',
+        'action_url' => 'https://example.test/action',
+        'current_date' => '27/12/2026',
     ],
 
     /*

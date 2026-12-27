@@ -6,6 +6,7 @@ namespace A21ns1g4ts\FilamentEmailTemplate\Resources\EmailTemplateResource\Pages
 
 use A21ns1g4ts\FilamentEmailTemplate\Resources\EmailTemplateResource;
 use A21ns1g4ts\FilamentEmailTemplate\Services\EmailTemplateCatalog;
+use A21ns1g4ts\FilamentEmailTemplate\Widgets\EmailTemplateStatsWidget;
 use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
 use Filament\Notifications\Notification;
@@ -14,6 +15,13 @@ use Filament\Resources\Pages\ListRecords;
 class ListEmailTemplates extends ListRecords
 {
     protected static string $resource = EmailTemplateResource::class;
+
+    protected function getHeaderWidgets(): array
+    {
+        return [
+            EmailTemplateStatsWidget::class,
+        ];
+    }
 
     protected function getHeaderActions(): array
     {

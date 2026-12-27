@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace A21ns1g4ts\FilamentEmailTemplate;
 
+use A21ns1g4ts\FilamentEmailTemplate\Models\EmailTemplate;
 use A21ns1g4ts\FilamentEmailTemplate\Resources\EmailTemplateResource;
+use A21ns1g4ts\FilamentEmailTemplate\Services\EmailTemplateCatalog;
 use BackedEnum;
 use Filament\Contracts\Plugin;
 use Filament\Panel;
@@ -25,6 +27,8 @@ class FilamentEmailTemplatePlugin implements Plugin
     protected bool $navigationBadge = true;
 
     protected bool $systemOnly = false;
+
+    protected bool $protectSystemTemplates = false;
 
     protected ?string $unlayerProjectId = null;
 
@@ -140,6 +144,27 @@ class FilamentEmailTemplatePlugin implements Plugin
     public function isSystemOnly(): bool
     {
         return $this->systemOnly;
+    }
+
+    public function protectSystemTemplates(bool $condition = true): static
+    {
+        $this->protectSystemTemplates = $condition;
+
+        return $this;
+    }
+
+    public function shouldProtectSystemTemplates(): bool
+    {
+        return $this->protectSystemTemplates;
+    }
+
+    public function isProtectedSystemTemplate(EmailTemplate $record): bool
+    {
+        if (! $this->protectSystemTemplates) {
+            return false;
+        }
+
+        return $record->is_system || EmailTemplateCatalog::isSystemEvent($record->event_key);
     }
 
     public function unlayerProjectId(?string $projectId): static

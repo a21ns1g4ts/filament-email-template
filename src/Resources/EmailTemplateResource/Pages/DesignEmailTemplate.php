@@ -34,6 +34,32 @@ class DesignEmailTemplate extends Page
         /** @var EmailTemplate $resolved */
         $resolved = $this->resolveRecord($record);
         $this->record = $resolved;
+
+        if (FilamentEmailTemplatePlugin::get()->isProtectedSystemTemplate($resolved)) {
+            Notification::make()
+                ->title('Template de Sistema Protegido')
+                ->body('Modelos de sistema são gerenciados centralmente e não podem ser editados neste painel.')
+                ->warning()
+                ->persistent()
+                ->send();
+
+            $this->redirect(EmailTemplateResource::getUrl('view', ['record' => $this->record]));
+        }
+    }
+
+    public function getUnlayerTranslationsJson(): string
+    {
+        $appPath = base_path('lang/unlayer/pt-BR.json');
+        if (file_exists($appPath)) {
+            return (string) file_get_contents($appPath);
+        }
+
+        $packagePath = dirname(__DIR__, 4) . '/resources/lang/unlayer/pt-BR.json';
+        if (file_exists($packagePath)) {
+            return (string) file_get_contents($packagePath);
+        }
+
+        return '{}';
     }
 
     public function getTitle(): string
