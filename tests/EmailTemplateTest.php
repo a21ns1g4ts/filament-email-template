@@ -1,0 +1,146 @@
+<?php
+
+declare(strict_types=1);
+
+use A21ns1g4ts\FilamentEmailTemplate\FilamentEmailTemplatePlugin;
+use A21ns1g4ts\FilamentEmailTemplate\Models\EmailTemplate;
+use A21ns1g4ts\FilamentEmailTemplate\Resources\EmailTemplateResource;
+use A21ns1g4ts\FilamentEmailTemplate\Services\EmailTemplateCatalog;
+use A21ns1g4ts\FilamentEmailTemplate\Services\EmailTemplateRenderer;
+use A21ns1g4ts\FilamentEmailTemplate\Services\HtmlBeautifierService;
+use A21ns1g4ts\FilamentEmailTemplate\Services\UnlayerDesignCompiler;
+use Filament\Panel;
+
+it('builds a native block-based Unlayer design and compiles it to responsive HTML', function (): void {
+    $design = UnlayerDesignCompiler::createStandardDesign(
+        eyebrow: 'Segurança',
+        heading: 'Redefina sua senha',
+        intro: 'Olá {{ user_name }}, clique abaixo.',
+        details: ['Validade' => '60 minutos'],
+        ctaLabel: 'Redefinir senha',
+        ctaUrl: '{{ action_url }}',
+        accentColor: '#2563eb',
+    );
+
+    $rows = $design['body']['rows'] ?? [];
+    $headerContents = $rows[0]['columns'][0]['contents'] ?? [];
+    $bodyContents = $rows[1]['columns'][0]['contents'] ?? [];
+
+    expect($rows)->toHaveCount(3)
+        ->and($headerContents[0]['type'])->toBe('text')
+        ->and($headerContents[1]['type'])->toBe('heading')
+        ->and($bodyContents[0]['type'])->toBe('text')
+        ->and($bodyContents[1]['id'])->toBe('content_details_table')
+        ->and($bodyContents[2]['type'])->toBe('button');
+
+    $html = app(UnlayerDesignCompiler::class)->compile($design, 'Redefina sua senha');
+
+    expect($html)
+        ->toContain('<!DOCTYPE html')
+        ->toContain('Redefina sua senha')
+        ->toContain('Validade')
+        ->toContain('60 minutos')
+        ->toContain('href="{{ action_url }}"');
+});
+
+it('syncs built-in block-based auth and team default templates without overwriting edited ones', function (): void {
+    $this->artisan('email-templates:sync')->assertSuccessful();
+
+    $verify = EmailTemplate::query()->where('event_key', 'auth.email-verification')->first();
+    $reset = EmailTemplate::query()->where('event_key', 'auth.password-reset')->first();
+    $welcome = EmailTemplate::query()->where('event_key', 'auth.welcome')->first();
+    $invite = EmailTemplate::query()->where('event_key', 'team.invitation')->first();
+
+    expect($verify)->not->toBeNull()
+        ->and($verify->hasDesign())->toBeTrue()
+        ->and($verify->html)->toContain('Verificar e-mail')
+        ->and($reset?->html)->toContain('Redefinir senha')
+        ->and($welcome?->html)->toContain('Acessar plataforma')
+        ->and($invite?->html)->toContain('Aceitar convite');
+
+    $verify->update(['subject' => 'Assunto customizado']);
+
+    $this->artisan('email-templates:sync')->assertSuccessful();
+    expect($verify->fresh()->subject)->toBe('Assunto customizado');
+
+    $this->artisan('email-templates:sync --force')->assertSuccessful();
+    expect($verify->fresh()->subject)->toBe('Verifique seu e-mail');
+});
+
+it('renders placeholders and conditionals and prefers scoped overrides over system defaults', function (): void {
+    EmailTemplate::query()->create([
+        'name' => 'Global',
+        'slug' => 'global-test',
+        'event_key' => 'order.paid',
+        'subject' => 'Pedido {{ order.code }}',
+        'html' => '<p>Global: {{ order.code }}{{#if note}} - {{ note }}{{/if}}{{#unless discount}} sem desconto{{/unless}}</p>',
+        'scope' => 'system',
+        'is_active' => true,
+        'status' => 'published',
+    ]);
+
+    EmailTemplate::query()->create([
+        'name' => 'App Override',
+        'slug' => 'app-test',
+        'event_key' => 'order.paid',
+        'subject' => 'Loja {{ order.code }}',
+        'html' => '<p>App: {{ order.code }}</p>',
+        'scope' => 'app',
+        'app_id' => '42',
+        'is_active' => true,
+        'status' => 'published',
+    ]);
+
+    $renderer = app(EmailTemplateRenderer::class);
+
+    $globalResult = $renderer->renderForEvent('order.paid', [
+        'order' => ['code' => '#100'],
+        'note' => 'VIP',
+    ]);
+
+    $appResult = $renderer->renderForEvent('order.paid', [
+        'order' => ['code' => '#100'],
+    ], appId: '42');
+
+    expect($globalResult['subject'])->toBe('Pedido #100')
+        ->and($globalResult['html'])->toBe('<p>Global: #100 - VIP sem desconto</p>')
+        ->and($appResult['subject'])->toBe('Loja #100')
+        ->and($appResult['html'])->toBe('<p>App: #100</p>');
+});
+
+it('minifies html while preserving outlook conditional comments', function (): void {
+    $raw = "<!--[if mso]><table><tr><td>MSO</td></tr></table><![endif]-->\n  <div>\n    <p>Hello</p>\n  </div>";
+    $minified = app(HtmlBeautifierService::class)->minify($raw);
+
+    expect($minified)
+        ->toContain('<!--[if mso]>')
+        ->toContain('<div><p>Hello</p></div>');
+});
+
+it('saves and loads base JSON design files via catalog', function (): void {
+    $tmpDir = sys_get_temp_dir() . '/fet-test-' . uniqid();
+    config()->set('filament-email-template.base_templates_path', $tmpDir);
+
+    $design = UnlayerDesignCompiler::createStandardDesign(
+        eyebrow: 'Test',
+        heading: 'Saved Design',
+        intro: 'Body',
+    );
+
+    $saved = EmailTemplateCatalog::saveBaseTemplateFile('custom.event', $design);
+    $loaded = EmailTemplateCatalog::loadBaseTemplateFile('custom.event');
+
+    expect(file_exists($saved['path']))->toBeTrue()
+        ->and($loaded['body']['rows'][0]['columns'][0]['contents'][1]['values']['text'])->toBe('Saved Design');
+
+    @unlink($saved['path']);
+    @rmdir($tmpDir);
+});
+
+it('registers resource through plugin without leaking to other panels', function (): void {
+    $panelWithPlugin = Panel::make()->id('sysadmin')->plugin(FilamentEmailTemplatePlugin::make());
+    $panelWithoutPlugin = Panel::make()->id('other');
+
+    expect($panelWithPlugin->getResources())->toContain(EmailTemplateResource::class)
+        ->and($panelWithoutPlugin->getResources())->not->toContain(EmailTemplateResource::class);
+});
