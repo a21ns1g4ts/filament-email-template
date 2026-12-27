@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use A21ns1g4ts\FilamentEmailTemplate\Models\EmailTemplate;
+use A21ns1g4ts\FilamentEmailTemplate\Pages\EmailTemplateStudioPage;
 use A21ns1g4ts\FilamentEmailTemplate\Resources\EmailTemplateResource;
 
 return [
@@ -15,11 +16,12 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Model & Resource Classes
+    | Model, Resource & Studio Page Classes
     |--------------------------------------------------------------------------
     */
     'model' => EmailTemplate::class,
     'resource' => EmailTemplateResource::class,
+    'studio_page' => EmailTemplateStudioPage::class,
 
     /*
     |--------------------------------------------------------------------------
@@ -96,6 +98,45 @@ return [
         'auth.welcome',
         'auth.two-factor-recovery',
         'team.invitation',
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Event Labels (Template Studio)
+    |--------------------------------------------------------------------------
+    | Metadata used to group templates into sections inside the Studio page.
+    */
+    'event_labels' => [
+        'auth.email-verification' => [
+            'label' => 'Verificação de E-mail',
+            'description' => 'Confirmação de e-mail cadastrado para ativação da conta e segurança do acesso.',
+            'icon' => 'heroicon-o-shield-check',
+            'color' => 'teal',
+        ],
+        'auth.password-reset' => [
+            'label' => 'Redefinição de Senha',
+            'description' => 'E-mail com token e link temporário para o usuário escolher uma nova senha.',
+            'icon' => 'heroicon-o-key',
+            'color' => 'info',
+        ],
+        'auth.welcome' => [
+            'label' => 'Boas-vindas / Conta Criada',
+            'description' => 'E-mail de boas-vindas com instruções de acesso quando a conta é ativada.',
+            'icon' => 'heroicon-o-user-group',
+            'color' => 'primary',
+        ],
+        'team.invitation' => [
+            'label' => 'Convite de Usuário / Equipe',
+            'description' => 'Convite institucional para novos membros acessarem a plataforma ou workspace.',
+            'icon' => 'heroicon-o-user-plus',
+            'color' => 'warning',
+        ],
+        'geral' => [
+            'label' => 'Outros Modelos & Notificações',
+            'description' => 'Comunicações institucionais e notificações diversas.',
+            'icon' => 'heroicon-o-envelope',
+            'color' => 'gray',
+        ],
     ],
 
     /*

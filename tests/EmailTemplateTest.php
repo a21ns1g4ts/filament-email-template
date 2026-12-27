@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 use A21ns1g4ts\FilamentEmailTemplate\FilamentEmailTemplatePlugin;
 use A21ns1g4ts\FilamentEmailTemplate\Models\EmailTemplate;
+use A21ns1g4ts\FilamentEmailTemplate\Pages\EmailTemplateStudioPage;
 use A21ns1g4ts\FilamentEmailTemplate\Resources\EmailTemplateResource;
 use A21ns1g4ts\FilamentEmailTemplate\Services\EmailTemplateCatalog;
 use A21ns1g4ts\FilamentEmailTemplate\Services\EmailTemplateRenderer;
 use A21ns1g4ts\FilamentEmailTemplate\Services\HtmlBeautifierService;
 use A21ns1g4ts\FilamentEmailTemplate\Services\UnlayerDesignCompiler;
+use Filament\Facades\Filament;
 use Filament\Panel;
 
 it('builds a native block-based Unlayer design and compiles it to responsive HTML', function (): void {
@@ -163,4 +165,70 @@ it('bundles unlayer pt-BR translations in the package', function (): void {
 
     expect(file_exists($path))->toBeTrue()
         ->and(json_decode((string) file_get_contents($path), true))->toBeArray();
+});
+
+it('registers the studio page through plugin and respects registerStudio(false)', function (): void {
+    $panelWithStudio = Panel::make()->id('with-studio')->plugin(FilamentEmailTemplatePlugin::make());
+    $panelWithoutStudio = Panel::make()->id('without-studio')->plugin(FilamentEmailTemplatePlugin::make()->registerStudio(false));
+    $panelWithoutPlugin = Panel::make()->id('no-plugin');
+
+    expect($panelWithStudio->getPages())->toContain(EmailTemplateStudioPage::class)
+        ->and($panelWithoutStudio->getPages())->not->toContain(EmailTemplateStudioPage::class)
+        ->and($panelWithoutPlugin->getPages())->not->toContain(EmailTemplateStudioPage::class);
+});
+
+it('computes studio metrics, groups sections, filters, and manages preview/actions', function (): void {
+    $panel = Panel::make()->id('studio-test')->plugin(FilamentEmailTemplatePlugin::make());
+    Filament::registerPanel($panel);
+    Filament::setCurrentPanel($panel);
+
+    $page = new EmailTemplateStudioPage;
+    $page->mount();
+
+    $metrics = $page->getMetricsProperty();
+    expect($metrics['total'])->toBe(4)
+        ->and($metrics['ativos'])->toBe(4)
+        ->and($metrics['padrao'])->toBe(4)
+        ->and($metrics['sistema'])->toBe(4);
+
+    $sections = $page->getSectionsProperty();
+    expect($sections->has('auth.email-verification'))->toBeTrue()
+        ->and($sections['auth.email-verification']['has_default'])->toBeTrue();
+
+    $page->search = 'redefinição';
+    expect($page->getSectionsProperty())->toHaveCount(1)
+        ->and($page->getSectionsProperty()->has('auth.password-reset'))->toBeTrue();
+
+    $page->search = '';
+    $verify = EmailTemplate::query()->where('event_key', 'auth.email-verification')->firstOrFail();
+
+    // Blocking toggle on active default
+    $page->toggleAtivo($verify->id);
+    expect($verify->fresh()->is_active)->toBeTrue();
+
+    // Clone template
+    $page->cloneTemplate($verify->id);
+    $clone = EmailTemplate::query()->where('name', "{$verify->name} (Cópia)")->firstOrFail();
+    expect($clone->is_system)->toBeFalse()
+        ->and($clone->is_default)->toBeFalse()
+        ->and($clone->sent_count)->toBe(0);
+
+    // Toggle non-default clone
+    $page->toggleAtivo($clone->id);
+    expect($clone->fresh()->is_active)->toBeFalse();
+
+    // Set default switches default and re-activates
+    $page->setDefault($clone->id);
+    expect($clone->fresh()->is_default)->toBeTrue()
+        ->and($clone->fresh()->is_active)->toBeTrue()
+        ->and($verify->fresh()->is_default)->toBeFalse();
+
+    // Preview modal rendering
+    $page->openPreview($verify->id);
+    expect($page->getActivePreviewTemplate()?->id)->toBe($verify->id)
+        ->and($page->getRenderedPreviewSubjectProperty())->toContain('Verifique seu e-mail')
+        ->and($page->getRenderedPreviewHtmlProperty())->toContain('<!DOCTYPE');
+
+    $page->closePreview();
+    expect($page->getActivePreviewTemplate())->toBeNull();
 });

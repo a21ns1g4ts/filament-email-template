@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace A21ns1g4ts\FilamentEmailTemplate;
 
 use A21ns1g4ts\FilamentEmailTemplate\Models\EmailTemplate;
+use A21ns1g4ts\FilamentEmailTemplate\Pages\EmailTemplateStudioPage;
 use A21ns1g4ts\FilamentEmailTemplate\Resources\EmailTemplateResource;
 use A21ns1g4ts\FilamentEmailTemplate\Services\EmailTemplateCatalog;
 use BackedEnum;
@@ -15,6 +16,8 @@ use UnitEnum;
 class FilamentEmailTemplatePlugin implements Plugin
 {
     protected bool $shouldRegisterResource = true;
+
+    protected bool $shouldRegisterStudio = true;
 
     protected string | UnitEnum | null $navigationGroup = null;
 
@@ -39,14 +42,19 @@ class FilamentEmailTemplatePlugin implements Plugin
 
     public function register(Panel $panel): void
     {
-        if (! $this->shouldRegisterResource) {
-            return;
+        if ($this->shouldRegisterResource) {
+            /** @var class-string $resource */
+            $resource = (string) config('filament-email-template.resource', EmailTemplateResource::class);
+
+            $panel->resources([$resource]);
         }
 
-        /** @var class-string $resource */
-        $resource = (string) config('filament-email-template.resource', EmailTemplateResource::class);
+        if ($this->shouldRegisterStudio) {
+            /** @var class-string $studioPage */
+            $studioPage = (string) config('filament-email-template.studio_page', EmailTemplateStudioPage::class);
 
-        $panel->resources([$resource]);
+            $panel->pages([$studioPage]);
+        }
     }
 
     public function boot(Panel $panel): void
@@ -70,6 +78,13 @@ class FilamentEmailTemplatePlugin implements Plugin
     public function registerResource(bool $condition = true): static
     {
         $this->shouldRegisterResource = $condition;
+
+        return $this;
+    }
+
+    public function registerStudio(bool $condition = true): static
+    {
+        $this->shouldRegisterStudio = $condition;
 
         return $this;
     }
