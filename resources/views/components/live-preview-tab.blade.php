@@ -50,7 +50,7 @@
     @php
         $record = $getRecord();
         $renderer = app(\A21ns1g4ts\FilamentEmailTemplate\Services\EmailTemplateRenderer::class);
-        $sampleVars = (array) config('filament-email-template.sample_variables', []);
+        $sampleVars = \A21ns1g4ts\FilamentEmailTemplate\FilamentEmailTemplatePlugin::get()->getSampleVariables();
         $rawHtml = (isset($get) && is_callable($get) && filled($get('html')))
             ? (string) $get('html')
             : (string) ($record?->html ?? '');

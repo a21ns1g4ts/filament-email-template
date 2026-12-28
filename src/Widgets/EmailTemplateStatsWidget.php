@@ -4,8 +4,7 @@ declare(strict_types=1);
 
 namespace A21ns1g4ts\FilamentEmailTemplate\Widgets;
 
-use A21ns1g4ts\FilamentEmailTemplate\FilamentEmailTemplatePlugin;
-use A21ns1g4ts\FilamentEmailTemplate\Models\EmailTemplate;
+use A21ns1g4ts\FilamentEmailTemplate\Resources\EmailTemplateResource;
 use Filament\Widgets\StatsOverviewWidget as BaseWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
 
@@ -15,13 +14,7 @@ class EmailTemplateStatsWidget extends BaseWidget
 
     protected function getStats(): array
     {
-        /** @var class-string<EmailTemplate> $modelClass */
-        $modelClass = (string) config('filament-email-template.model', EmailTemplate::class);
-        $baseQuery = $modelClass::query()->toBase();
-
-        if (FilamentEmailTemplatePlugin::get()->isSystemOnly()) {
-            $baseQuery->where('scope', 'system');
-        }
+        $baseQuery = EmailTemplateResource::getEloquentQuery()->toBase();
 
         $total = (clone $baseQuery)->count();
         $defaults = (clone $baseQuery)->where('is_default', true)->count();

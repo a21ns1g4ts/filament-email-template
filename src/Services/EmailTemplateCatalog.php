@@ -267,25 +267,30 @@ class EmailTemplateCatalog
     ): array {
         /** @var class-string<EmailTemplate> $modelClass */
         $modelClass = (string) config('filament-email-template.model', EmailTemplate::class);
+        $useScopeColumns = (bool) config('filament-email-template.use_scope_columns', true);
         $created = 0;
         $updated = 0;
 
         foreach ($this->definitions(includeSystem: $scope === 'system') as $definition) {
             $slugPrefix = $scope === 'system' ? 'system-' : 'app-';
-            $lookup = [
-                'event_key' => $definition['key'],
-                'scope' => $scope,
-                'tenant_id' => $tenantId !== null ? (string) $tenantId : null,
-                'app_type' => $appType,
-                'app_id' => $appId !== null ? (string) $appId : null,
-            ];
+            $lookup = $useScopeColumns
+                ? [
+                    'event_key' => $definition['key'],
+                    'scope' => $scope,
+                    'tenant_id' => $tenantId !== null ? (string) $tenantId : null,
+                    'app_type' => $appType,
+                    'app_id' => $appId !== null ? (string) $appId : null,
+                ]
+                : [
+                    'event_key' => $definition['key'],
+                ];
 
             /** @var EmailTemplate $template */
             $template = $modelClass::query()->firstOrNew($lookup);
             $exists = $template->exists;
 
             if (! $exists) {
-                $template->fill([
+                $payload = [
                     'slug' => $slugPrefix . Str::slug(str_replace('.', '-', $definition['key'])),
                     'type' => 'template',
                     'category' => $definition['category'],
@@ -299,12 +304,17 @@ class EmailTemplateCatalog
                     'is_default' => true,
                     'design' => $definition['design'],
                     'html' => $definition['html'],
-                    'metadata' => $definition['metadata'],
-                ]);
+                ];
+
+                if ($useScopeColumns) {
+                    $payload['metadata'] = $definition['metadata'];
+                }
+
+                $template->fill($payload);
                 $template->save();
                 $created++;
             } elseif ($force || ! $template->hasDesign() || blank($template->html)) {
-                $template->fill([
+                $payload = [
                     'name' => $definition['name'],
                     'description' => $definition['description'],
                     'category' => $definition['category'],
@@ -312,8 +322,13 @@ class EmailTemplateCatalog
                     'preview_text' => $definition['preview_text'],
                     'design' => $definition['design'],
                     'html' => $definition['html'],
-                    'metadata' => $definition['metadata'],
-                ]);
+                ];
+
+                if ($useScopeColumns) {
+                    $payload['metadata'] = $definition['metadata'];
+                }
+
+                $template->fill($payload);
                 $template->save();
                 $updated++;
             }
@@ -328,18 +343,23 @@ class EmailTemplateCatalog
             return;
         }
 
-        /** @var class-string<EmailTemplate> $modelClass */
         $modelClass = $template::class;
+        $useScopeColumns = (bool) config('filament-email-template.use_scope_columns', true);
 
-        DB::transaction(function () use ($modelClass, $template): void {
-            $modelClass::query()
+        DB::transaction(function () use ($modelClass, $template, $useScopeColumns): void {
+            $query = $modelClass::query()
                 ->where('event_key', $template->event_key)
-                ->where('scope', $template->scope)
-                ->where('tenant_id', $template->tenant_id)
-                ->where('app_type', $template->app_type)
-                ->where('app_id', $template->app_id)
-                ->where('id', '!=', $template->getKey())
-                ->update(['is_default' => false]);
+                ->where('id', '!=', $template->getKey());
+
+            if ($useScopeColumns) {
+                $query
+                    ->where('scope', $template->scope)
+                    ->where('tenant_id', $template->tenant_id)
+                    ->where('app_type', $template->app_type)
+                    ->where('app_id', $template->app_id);
+            }
+
+            $query->update(['is_default' => false]);
 
             $template->forceFill(['is_default' => true])->save();
         });

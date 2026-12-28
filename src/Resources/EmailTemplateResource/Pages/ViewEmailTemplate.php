@@ -43,7 +43,11 @@ class ViewEmailTemplate extends ViewRecord
                     TextInput::make('test_email')
                         ->label('E-mail de Destino')
                         ->email()
-                        ->default(fn (): ?string => Auth::user()?->email)
+                        ->default(function (): ?string {
+                            $email = data_get(Auth::user(), 'email');
+
+                            return is_string($email) ? $email : null;
+                        })
                         ->required(),
                 ])
                 ->action(function (EmailTemplate $record, array $data): void {
@@ -52,8 +56,7 @@ class ViewEmailTemplate extends ViewRecord
                         return;
                     }
 
-                    /** @var array<string, mixed> $sampleVars */
-                    $sampleVars = (array) config('filament-email-template.sample_variables', []);
+                    $sampleVars = FilamentEmailTemplatePlugin::get()->getSampleVariables();
 
                     try {
                         Mail::to($target)->send(new TemplatedEmailMail($record, $sampleVars));

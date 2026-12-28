@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use A21ns1g4ts\FilamentEmailTemplate\Clusters\EmailTemplatesCluster;
 use A21ns1g4ts\FilamentEmailTemplate\Models\EmailTemplate;
 use A21ns1g4ts\FilamentEmailTemplate\Pages\EmailTemplateStudioPage;
 use A21ns1g4ts\FilamentEmailTemplate\Resources\EmailTemplateResource;
@@ -9,19 +10,26 @@ use A21ns1g4ts\FilamentEmailTemplate\Resources\EmailTemplateResource;
 return [
     /*
     |--------------------------------------------------------------------------
-    | Database Table
+    | Database Table & Multi-Scope Columns
     |--------------------------------------------------------------------------
+    | Set `use_scope_columns` to false when using separate tenant databases
+    | (e.g. stancl/tenancy) where `email_templates` does not have `scope`,
+    | `tenant_id`, `app_type`, `app_id`, or `metadata` columns.
     */
     'table_name' => 'email_templates',
+    'use_scope_columns' => true,
 
     /*
     |--------------------------------------------------------------------------
-    | Model, Resource & Studio Page Classes
+    | Model, Resource, Cluster & Studio Page Classes
     |--------------------------------------------------------------------------
     */
     'model' => EmailTemplate::class,
     'resource' => EmailTemplateResource::class,
+    'use_cluster' => false,
+    'cluster' => EmailTemplatesCluster::class,
     'studio_page' => EmailTemplateStudioPage::class,
+    'default_view_mode' => 'grid', // 'grid', 'list', or 'table'
 
     /*
     |--------------------------------------------------------------------------
@@ -98,6 +106,25 @@ return [
         'auth.welcome',
         'auth.two-factor-recovery',
         'team.invitation',
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Studio Copy & Labels
+    |--------------------------------------------------------------------------
+    | Override these values to match your application's domain and rules.
+    */
+    'studio' => [
+        'cluster_label' => 'E-mails',
+        'cluster_breadcrumb' => 'E-mails',
+        'cluster_title' => 'Templates de E-mail',
+        'navigation_label' => 'Template Studio',
+        'resource_label' => 'Modelos de E-mail',
+        'title' => 'Studio de Templates de E-mail',
+        'heading' => 'Central de Modelos de E-mail & Notificações',
+        'description' => 'Personalize e gerencie todas as comunicações transacionais disparadas pela aplicação. Cada evento conta com um modelo padrão ativo, com suporte a visualização interativa Desktop e Mobile, e disparo de testes.',
+        'engine_badge' => 'Motor: Responsivo HTML',
+        'status_badge' => 'Automações Ativas',
     ],
 
     /*

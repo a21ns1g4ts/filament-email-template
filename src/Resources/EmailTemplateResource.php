@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace A21ns1g4ts\FilamentEmailTemplate\Resources;
 
+use A21ns1g4ts\FilamentEmailTemplate\Clusters\EmailTemplatesCluster;
 use A21ns1g4ts\FilamentEmailTemplate\FilamentEmailTemplatePlugin;
 use A21ns1g4ts\FilamentEmailTemplate\Mail\TemplatedEmailMail;
 use A21ns1g4ts\FilamentEmailTemplate\Models\EmailTemplate;
@@ -21,6 +22,7 @@ use Filament\Actions\DeleteAction;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
+use Filament\Facades\Filament;
 use Filament\Forms\Components\CodeEditor;
 use Filament\Forms\Components\CodeEditor\Enums\Language;
 use Filament\Forms\Components\Select;
@@ -28,13 +30,16 @@ use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Forms\Components\ViewField;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
+use Filament\Pages\Enums\SubNavigationPosition;
+use Filament\Panel;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Schema;
-use Filament\Tables\Columns\IconColumn;
+use Filament\Support\Enums\FontWeight;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
@@ -49,37 +54,126 @@ class EmailTemplateResource extends Resource
 {
     protected static bool $isDiscovered = false;
 
+    protected static ?SubNavigationPosition $subNavigationPosition = SubNavigationPosition::Start;
+
     protected static ?string $modelLabel = 'template de e-mail';
 
     protected static ?string $pluralModelLabel = 'templates de e-mail';
 
+    protected static ?string $breadcrumb = 'Modelos';
+
     protected static ?string $slug = 'email-templates';
+
+    public static function getSlug(?Panel $panel = null): string
+    {
+        if (static::getCluster() !== null) {
+            return 'modelos';
+        }
+
+        return static::$slug ?? 'email-templates';
+    }
+
+    public static function getCluster(): ?string
+    {
+        if (($registering = FilamentEmailTemplatePlugin::getRegisteringCluster()) !== null) {
+            return $registering;
+        }
+
+        $panel = Filament::getCurrentPanel();
+        if ($panel !== null && $panel->hasPlugin('filament-email-template')) {
+            /** @var FilamentEmailTemplatePlugin $plugin */
+            $plugin = $panel->getPlugin('filament-email-template');
+
+            return $plugin->getCluster();
+        }
+
+        if (! config('filament-email-template.use_cluster', false)) {
+            return null;
+        }
+
+        /** @var class-string $cluster */
+        $cluster = (string) config('filament-email-template.cluster', EmailTemplatesCluster::class);
+
+        return $cluster;
+    }
 
     public static function getModel(): string
     {
+        $panel = Filament::getCurrentPanel();
+        if ($panel !== null && $panel->hasPlugin('filament-email-template')) {
+            /** @var FilamentEmailTemplatePlugin $plugin */
+            $plugin = $panel->getPlugin('filament-email-template');
+
+            return $plugin->getModel();
+        }
+
         /** @var class-string<EmailTemplate> $model */
         $model = (string) config('filament-email-template.model', EmailTemplate::class);
 
         return $model;
     }
 
+    public static function isScopedToTenant(): bool
+    {
+        $panel = Filament::getCurrentPanel();
+        if ($panel !== null && $panel->hasPlugin('filament-email-template')) {
+            /** @var FilamentEmailTemplatePlugin $plugin */
+            $plugin = $panel->getPlugin('filament-email-template');
+
+            return $plugin->isScopedToTenant();
+        }
+
+        return false;
+    }
+
+    public static function canAccess(): bool
+    {
+        $panel = Filament::getCurrentPanel();
+        if ($panel !== null && $panel->hasPlugin('filament-email-template')) {
+            /** @var FilamentEmailTemplatePlugin $plugin */
+            $plugin = $panel->getPlugin('filament-email-template');
+
+            if (! $plugin->canAccess()) {
+                return false;
+            }
+        }
+
+        return parent::canAccess();
+    }
+
     public static function getNavigationGroup(): string | UnitEnum | null
     {
+        if (static::getCluster() !== null) {
+            return null;
+        }
+
         return FilamentEmailTemplatePlugin::get()->getNavigationGroup();
     }
 
     public static function getNavigationIcon(): string | BackedEnum | null
     {
+        if (static::getCluster() !== null) {
+            return 'heroicon-o-envelope';
+        }
+
         return FilamentEmailTemplatePlugin::get()->getNavigationIcon();
     }
 
     public static function getNavigationLabel(): string
     {
+        if (static::getCluster() !== null) {
+            return (string) config('filament-email-template.studio.resource_label', 'Modelos de E-mail');
+        }
+
         return FilamentEmailTemplatePlugin::get()->getNavigationLabel();
     }
 
     public static function getNavigationSort(): ?int
     {
+        if (static::getCluster() !== null) {
+            return 1;
+        }
+
         return FilamentEmailTemplatePlugin::get()->getNavigationSort();
     }
 
@@ -100,11 +194,24 @@ class EmailTemplateResource extends Resource
         /** @var Builder<EmailTemplate> $query */
         $query = parent::getEloquentQuery();
 
-        if (FilamentEmailTemplatePlugin::get()->isSystemOnly()) {
-            $query->where('scope', 'system');
+        $plugin = FilamentEmailTemplatePlugin::get();
+
+        if ($plugin->isSystemOnly()) {
+            if ($plugin->usesScopeColumns()) {
+                $query->where('scope', 'system');
+            } else {
+                $query->where(function (Builder $q): void {
+                    $q->where('is_system', true);
+
+                    $systemEvents = EmailTemplateCatalog::systemEvents();
+                    if ($systemEvents !== []) {
+                        $q->orWhereIn('event_key', $systemEvents);
+                    }
+                });
+            }
         }
 
-        return $query;
+        return $plugin->applyQueryModifier($query);
     }
 
     public static function getGloballySearchableAttributes(): array
@@ -304,7 +411,9 @@ class EmailTemplateResource extends Resource
                                                         'system' => 'Sistema (global)',
                                                         'app' => 'App / Tenant',
                                                     ])
-                                                    ->default('system'),
+                                                    ->default('system')
+                                                    ->visible(fn (): bool => FilamentEmailTemplatePlugin::get()->usesScopeColumns())
+                                                    ->dehydrated(fn (): bool => FilamentEmailTemplatePlugin::get()->usesScopeColumns()),
                                             ]),
 
                                         Textarea::make('description')
@@ -332,61 +441,181 @@ class EmailTemplateResource extends Resource
             ]);
     }
 
+    public static function infolist(Schema $schema): Schema
+    {
+        /** @var array<string, string> $categories */
+        $categories = (array) config('filament-email-template.categories', []);
+        /** @var array<string, array{label?: string}> $eventLabels */
+        $eventLabels = (array) config('filament-email-template.event_labels', []);
+
+        return $schema
+            ->columns(1)
+            ->components([
+                Section::make('Informações Gerais')
+                    ->icon('heroicon-o-information-circle')
+                    ->columnSpanFull()
+                    ->schema([
+                        Grid::make(['default' => 1, 'sm' => 2, 'md' => 4])
+                            ->schema([
+                                TextEntry::make('name')
+                                    ->label('Nome do Template')
+                                    ->weight(FontWeight::Bold)
+                                    ->columnSpan(['default' => 1, 'sm' => 2, 'md' => 2]),
+
+                                TextEntry::make('slug')
+                                    ->label('Slug / Chave')
+                                    ->copyable()
+                                    ->copyMessage('Slug copiado!')
+                                    ->extraAttributes(['class' => 'font-mono'])
+                                    ->columnSpan(['default' => 1, 'sm' => 2, 'md' => 2]),
+
+                                TextEntry::make('event_key')
+                                    ->label('Evento Associado')
+                                    ->badge()
+                                    ->color('info')
+                                    ->icon('heroicon-m-bolt')
+                                    ->placeholder('Sem evento vinculado')
+                                    ->formatStateUsing(function (?string $state) use ($eventLabels): string {
+                                        if ($state === null || $state === '') {
+                                            return '-';
+                                        }
+
+                                        $label = $eventLabels[$state]['label'] ?? null;
+
+                                        return is_string($label) && $label !== '' ? "{$label} ({$state})" : $state;
+                                    }),
+
+                                TextEntry::make('category')
+                                    ->label('Categoria')
+                                    ->badge()
+                                    ->formatStateUsing(fn (?string $state): string => $categories[$state ?? ''] ?? (string) $state),
+
+                                TextEntry::make('subject')
+                                    ->label('Assunto')
+                                    ->columnSpan(['default' => 1, 'sm' => 2, 'md' => 2]),
+
+                                TextEntry::make('preview_text')
+                                    ->label('Preheader')
+                                    ->placeholder('Não configurado')
+                                    ->columnSpan(['default' => 1, 'sm' => 2, 'md' => 4]),
+                            ]),
+                    ]),
+
+                Section::make('Visualização do Template')
+                    ->icon('heroicon-o-envelope-open')
+                    ->collapsible()
+                    ->columnSpanFull()
+                    ->schema([
+                        TextEntry::make('html_preview')
+                            ->hiddenLabel()
+                            ->state(fn (EmailTemplate $record): string => $record->html ?? '')
+                            ->formatStateUsing(function (?string $state): string {
+                                if (blank($state)) {
+                                    return '<div class="p-6 text-gray-500 italic text-center">Nenhum conteúdo HTML cadastrado.</div>';
+                                }
+
+                                $renderer = app(EmailTemplateRenderer::class);
+                                $sampleVars = FilamentEmailTemplatePlugin::get()->getSampleVariables();
+                                $rendered = $renderer->renderString($state, $sampleVars);
+
+                                return '<div class="flex justify-center p-6 bg-gray-100 dark:bg-gray-950 rounded-xl border border-gray-200 dark:border-gray-800">'
+                                    . '<div class="w-full max-w-[650px] bg-white text-gray-900 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 overflow-hidden">'
+                                    . $rendered
+                                    . '</div></div>';
+                            })
+                            ->html(),
+                    ]),
+
+                Section::make('Código HTML do Template')
+                    ->icon('heroicon-o-code-bracket')
+                    ->collapsible()
+                    ->collapsed()
+                    ->columnSpanFull()
+                    ->schema([
+                        TextEntry::make('html')
+                            ->hiddenLabel()
+                            ->copyable()
+                            ->copyMessage('Código HTML copiado!')
+                            ->formatStateUsing(fn (?string $state): ?string => filled($state) ? app(HtmlBeautifierService::class)->format($state) : $state)
+                            ->extraAttributes([
+                                'class' => 'max-h-96 overflow-y-auto whitespace-pre-wrap font-mono text-xs p-4 bg-gray-50 dark:bg-gray-900 rounded-lg border border-gray-200 dark:border-gray-800 text-gray-800 dark:text-gray-200',
+                            ]),
+                    ]),
+            ]);
+    }
+
     public static function table(Table $table): Table
     {
         /** @var array<string, string> $categories */
         $categories = (array) config('filament-email-template.categories', []);
+        /** @var array<string, array{label?: string}> $eventLabels */
+        $eventLabels = (array) config('filament-email-template.event_labels', []);
+        $eventOptions = [];
+        foreach ($eventLabels as $key => $meta) {
+            if ($key === 'geral') {
+                continue;
+            }
+            $eventOptions[$key] = (string) ($meta['label'] ?? Str::title(str_replace(['_', '.'], ' ', $key)));
+        }
 
         return $table
             ->columns([
                 TextColumn::make('name')
-                    ->label('Nome')
-                    ->searchable()
+                    ->label('Template de E-mail')
+                    ->view('filament-email-template::components.table-record-card')
+                    ->searchable(query: function (Builder $query, string $search): void {
+                        $term = '%' . Str::lower($search) . '%';
+                        $query->where(function (Builder $q) use ($term): void {
+                            $q->whereRaw('LOWER(name) LIKE ?', [$term])
+                                ->orWhereRaw('LOWER(subject) LIKE ?', [$term])
+                                ->orWhereRaw('LOWER(slug) LIKE ?', [$term]);
+                        });
+                    })
+                    ->sortable(),
+
+                TextColumn::make('sent_count')
+                    ->label('Envios')
+                    ->numeric()
                     ->sortable()
-                    ->description(fn (EmailTemplate $record): ?string => $record->event_key),
+                    ->alignCenter(),
 
-                TextColumn::make('category')
-                    ->label('Categoria')
-                    ->badge()
-                    ->formatStateUsing(fn (?string $state): string => $categories[$state ?? ''] ?? (string) $state),
-
-                TextColumn::make('subject')
-                    ->label('Assunto')
-                    ->limit(48)
-                    ->searchable(),
-
-                TextColumn::make('scope')
-                    ->label('Escopo')
-                    ->badge()
-                    ->color(fn (string $state): string => $state === 'system' ? 'info' : 'warning'),
-
-                IconColumn::make('is_active')
-                    ->label('Ativo')
-                    ->boolean(),
-
-                IconColumn::make('is_default')
-                    ->label('Padrão')
-                    ->boolean(),
+                TextColumn::make('last_tested_at')
+                    ->label('Último Teste')
+                    ->dateTime('d/m/Y H:i')
+                    ->placeholder('Não testado')
+                    ->toggleable(),
 
                 TextColumn::make('updated_at')
-                    ->label('Atualizado em')
+                    ->label('Atualizado')
                     ->dateTime('d/m/Y H:i')
-                    ->sortable(),
+                    ->toggleable(isToggledHiddenByDefault: true),
             ])
             ->filters([
+                SelectFilter::make('event_key')
+                    ->label('Evento / Gatilho')
+                    ->options($eventOptions),
+
                 SelectFilter::make('category')
                     ->label('Categoria')
                     ->options($categories),
 
-                SelectFilter::make('scope')
-                    ->label('Escopo')
-                    ->options([
-                        'system' => 'Sistema',
-                        'app' => 'App / Tenant',
-                    ]),
+                TernaryFilter::make('is_default')
+                    ->label('Padrão')
+                    ->placeholder('Todos')
+                    ->trueLabel('Apenas Padrão')
+                    ->falseLabel('Demais'),
+
+                TernaryFilter::make('is_system')
+                    ->label('Sistema')
+                    ->placeholder('Todos')
+                    ->trueLabel('Modelos do Sistema')
+                    ->falseLabel('Customizados'),
 
                 TernaryFilter::make('is_active')
-                    ->label('Ativo'),
+                    ->label('Status')
+                    ->placeholder('Todos')
+                    ->trueLabel('Ativos')
+                    ->falseLabel('Inativos'),
             ])
             ->recordActions([
                 Action::make('designer')
@@ -405,10 +634,14 @@ class EmailTemplateResource extends Resource
                         ->label('Visualizar')
                         ->icon('heroicon-o-eye')
                         ->modalHeading(fn (EmailTemplate $record): string => "Pré-visualização: {$record->name}")
-                        ->modalContent(fn (EmailTemplate $record): View => view('filament-email-template::components.preview-modal', [
-                            'html' => app(EmailTemplateRenderer::class)->render($record, (array) config('filament-email-template.sample_variables', [])),
-                            'subject' => app(EmailTemplateRenderer::class)->renderString((string) ($record->subject ?? $record->name), (array) config('filament-email-template.sample_variables', [])),
-                        ]))
+                        ->modalContent(function (EmailTemplate $record): View {
+                            $sampleVars = FilamentEmailTemplatePlugin::get()->getSampleVariables();
+
+                            return view('filament-email-template::components.preview-modal', [
+                                'html' => app(EmailTemplateRenderer::class)->render($record, $sampleVars),
+                                'subject' => app(EmailTemplateRenderer::class)->renderString((string) ($record->subject ?? $record->name), $sampleVars),
+                            ]);
+                        })
                         ->modalSubmitAction(false),
 
                     Action::make('duplicate')
@@ -477,7 +710,7 @@ class EmailTemplateResource extends Resource
                                 ->required(),
                         ])
                         ->action(function (EmailTemplate $record, array $data): void {
-                            Mail::to((string) $data['email'])->send(new TemplatedEmailMail($record, (array) config('filament-email-template.sample_variables', [])));
+                            Mail::to((string) $data['email'])->send(new TemplatedEmailMail($record, FilamentEmailTemplatePlugin::get()->getSampleVariables()));
                             $record->forceFill(['last_tested_at' => now()])->save();
 
                             Notification::make()
@@ -501,8 +734,13 @@ class EmailTemplateResource extends Resource
 
                     DeleteAction::make()
                         ->hidden(fn (EmailTemplate $record): bool => FilamentEmailTemplatePlugin::get()->isProtectedSystemTemplate($record)),
-                ]),
+                ])
+                    ->button()
+                    ->color('gray')
+                    ->size('sm')
+                    ->label('Ações'),
             ])
+            ->recordUrl(fn (EmailTemplate $record): string => FilamentEmailTemplatePlugin::get()->isProtectedSystemTemplate($record) ? static::getUrl('view', ['record' => $record]) : static::getUrl('edit', ['record' => $record]))
             ->toolbarActions([
                 BulkActionGroup::make([
                     DeleteBulkAction::make(),

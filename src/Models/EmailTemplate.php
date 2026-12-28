@@ -75,9 +75,20 @@ class EmailTemplate extends Model
         'is_active' => true,
         'is_system' => false,
         'is_default' => false,
-        'scope' => 'system',
         'sent_count' => 0,
     ];
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    public function __construct(array $attributes = [])
+    {
+        if (config('filament-email-template.use_scope_columns', true) && ! array_key_exists('scope', $attributes)) {
+            $this->attributes['scope'] = 'system';
+        }
+
+        parent::__construct($attributes);
+    }
 
     public function getTable(): string
     {

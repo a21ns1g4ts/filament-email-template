@@ -194,7 +194,7 @@ class DesignEmailTemplate extends Page
                         ->required(),
                 ])
                 ->action(function (array $data): void {
-                    Mail::to((string) $data['email'])->send(new TemplatedEmailMail($this->record));
+                    Mail::to((string) $data['email'])->send(new TemplatedEmailMail($this->record, FilamentEmailTemplatePlugin::get()->getSampleVariables()));
                     $this->record->forceFill(['last_tested_at' => now()])->save();
 
                     Notification::make()

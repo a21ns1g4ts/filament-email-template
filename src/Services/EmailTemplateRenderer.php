@@ -84,6 +84,13 @@ class EmailTemplateRenderer
             ->where('status', 'published')
             ->get();
 
+        if (! config('filament-email-template.use_scope_columns', true)) {
+            /** @var EmailTemplate|null $match */
+            $match = $candidates->sortByDesc('is_default')->first();
+
+            return $match;
+        }
+
         $tenantStr = $tenantId !== null ? (string) $tenantId : null;
         $appIdStr = $appId !== null ? (string) $appId : null;
 

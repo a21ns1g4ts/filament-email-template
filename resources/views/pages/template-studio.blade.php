@@ -1,8 +1,9 @@
 <x-filament-panels::page>
     @php
+        $supportsTable = $this instanceof \Filament\Tables\Contracts\HasTable;
         $metrics = $this->metrics;
-        $sections = $this->sections;
-        $eventOptions = $this->eventOptions;
+        $sections = $viewMode === 'table' && $supportsTable ? collect() : $this->sections;
+        $eventOptions = $viewMode === 'table' && $supportsTable ? [] : $this->eventOptions;
         $activePreview = $this->getActivePreviewTemplate();
         $plugin = \A21ns1g4ts\FilamentEmailTemplate\FilamentEmailTemplatePlugin::get();
         $resourceClass = (string) config('filament-email-template.resource', \A21ns1g4ts\FilamentEmailTemplate\Resources\EmailTemplateResource::class);
@@ -45,30 +46,30 @@
                                 icon="heroicon-o-sparkles"
                                 class="text-primary-500 h-4 w-4"
                             />
-                            Studio de Templates de E-mail
+                            {{ config('filament-email-template.studio.title', 'Studio de Templates de E-mail') }}
                         </span>
 
                         <x-filament::badge
                             color="success"
                             size="sm"
                         >
-                            Motor: Responsivo HTML
+                            {{ config('filament-email-template.studio.engine_badge', 'Motor: Responsivo HTML') }}
                         </x-filament::badge>
 
                         <x-filament::badge
                             color="gray"
                             size="sm"
                         >
-                            Automações Ativas
+                            {{ config('filament-email-template.studio.status_badge', 'Automações Ativas') }}
                         </x-filament::badge>
                     </div>
 
                     <div>
                         <h2 class="text-lg font-bold text-gray-900 dark:text-gray-100">
-                            Central de Modelos de E-mail & Notificações
+                            {{ config('filament-email-template.studio.heading', 'Central de Modelos de E-mail & Notificações') }}
                         </h2>
                         <p class="mt-0.5 max-w-3xl text-xs leading-relaxed text-gray-600 dark:text-gray-400">
-                            Personalize e gerencie todas as comunicações transacionais disparadas pela aplicação. Cada evento conta com um modelo padrão ativo, com suporte a visualização interativa Desktop e Mobile, e disparo de testes.
+                            {{ config('filament-email-template.studio.description', 'Personalize e gerencie todas as comunicações transacionais disparadas pela aplicação. Cada evento conta com um modelo padrão ativo, com suporte a visualização interativa Desktop e Mobile, e disparo de testes.') }}
                         </p>
                     </div>
                 </div>
@@ -150,100 +151,130 @@
         </div>
 
         {{-- ======================================================== --}}
-        {{-- 2. COMMAND CENTER: BARRA DE BUSCA E FILTROS              --}}
+        {{-- 2. COMMAND CENTER: BARRA DE BUSCA, FILTROS & MODO        --}}
         {{-- ======================================================== --}}
         <div
             class="space-y-3 rounded-xl border border-gray-200 bg-white p-4 shadow-xs dark:border-gray-800 dark:bg-gray-900"
         >
             <div class="flex flex-col justify-between gap-3 lg:flex-row lg:items-center">
-                {{-- Campo de Busca com debounce --}}
-                <div class="relative max-w-md flex-1">
-                    <div
-                        class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-gray-400"
-                    >
+                @if ($viewMode === 'table' && $supportsTable)
+                    <div class="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
                         <x-filament::icon
-                            icon="heroicon-o-magnifying-glass"
-                            class="h-4 w-4"
+                            icon="heroicon-o-table-cells"
+                            class="text-primary-500 h-4 w-4 shrink-0"
                         />
+                        <span>
+                            Visualização em tabela avançada &mdash; utilize a busca, filtros e ações em lote diretamente na tabela abaixo.
+                        </span>
                     </div>
-                    <input
-                        type="text"
-                        wire:model.live.debounce.300ms="search"
-                        placeholder="Buscar por nome, assunto ou chave..."
-                        class="focus:ring-primary-500 focus:border-primary-500 w-full rounded-lg border border-gray-200 bg-gray-50/50 py-2 pr-8 pl-9 text-xs text-gray-900 placeholder-gray-400 transition-all focus:ring-1 focus:outline-hidden dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100"
-                    />
-                    @if (filled($search))
-                        <button
-                            type="button"
-                            wire:click="$set('search', '')"
-                            class="absolute inset-y-0 right-0 flex items-center pr-2.5 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+                @else
+                    {{-- Campo de Busca com debounce --}}
+                    <div class="relative max-w-md flex-1">
+                        <div
+                            class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-gray-400"
                         >
                             <x-filament::icon
-                                icon="heroicon-o-x-mark"
+                                icon="heroicon-o-magnifying-glass"
                                 class="h-4 w-4"
                             />
-                        </button>
-                    @endif
-                </div>
+                        </div>
+                        <input
+                            type="text"
+                            wire:model.live.debounce.300ms="studioSearch"
+                            placeholder="Buscar por nome, assunto ou chave..."
+                            class="focus:ring-primary-500 focus:border-primary-500 w-full rounded-lg border border-gray-200 bg-gray-50/50 py-2 pr-8 pl-9 text-xs text-gray-900 placeholder-gray-400 transition-all focus:ring-1 focus:outline-hidden dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100"
+                        />
+                        @if (filled($studioSearch))
+                            <button
+                                type="button"
+                                wire:click="$set('studioSearch', '')"
+                                class="absolute inset-y-0 right-0 flex items-center pr-2.5 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+                            >
+                                <x-filament::icon
+                                    icon="heroicon-o-x-mark"
+                                    class="h-4 w-4"
+                                />
+                            </button>
+                        @endif
+                    </div>
+                @endif
 
                 {{-- Filtros (Evento, Status, Alternador de Visualização) --}}
                 <div class="flex flex-wrap items-center gap-2">
-                    {{-- Evento --}}
-                    <select
-                        wire:model.live="selectedEvent"
-                        class="focus:ring-primary-500 rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-xs font-medium text-gray-700 focus:ring-1 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300"
-                    >
-                        <option value="all">Todos os Eventos</option>
-                        @foreach ($eventOptions as $eventKey => $eventLabel)
-                            <option value="{{ $eventKey }}">{{ $eventLabel }}</option>
-                        @endforeach
-                    </select>
+                    @if (! ($viewMode === 'table' && $supportsTable))
+                        {{-- Evento --}}
+                        <select
+                            wire:model.live="selectedEvent"
+                            class="focus:ring-primary-500 rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-xs font-medium text-gray-700 focus:ring-1 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300"
+                        >
+                            <option value="all">Todos os Eventos</option>
+                            @foreach ($eventOptions as $eventKey => $eventLabel)
+                                <option value="{{ $eventKey }}">{{ $eventLabel }}</option>
+                            @endforeach
+                        </select>
 
-                    {{-- Status --}}
-                    <select
-                        wire:model.live="selectedStatus"
-                        class="focus:ring-primary-500 rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-xs text-gray-700 focus:ring-1 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300"
-                    >
-                        <option value="all">Todos os Status</option>
-                        <option value="padrao">Apenas Padrão Vigente</option>
-                        <option value="ativo">Apenas Ativos</option>
-                        <option value="inativo">Apenas Inativos</option>
-                    </select>
+                        {{-- Status --}}
+                        <select
+                            wire:model.live="selectedStatus"
+                            class="focus:ring-primary-500 rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-xs text-gray-700 focus:ring-1 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300"
+                        >
+                            <option value="all">Todos os Status</option>
+                            <option value="padrao">Apenas Padrão Vigente</option>
+                            <option value="ativo">Apenas Ativos</option>
+                            <option value="inativo">Apenas Inativos</option>
+                        </select>
+                    @endif
 
-                    {{-- Alternador Grid / Lista --}}
+                    {{-- Alternador Grid / Lista / Tabela --}}
                     <div
                         class="inline-flex rounded-lg border border-gray-200 bg-gray-50 p-0.5 dark:border-gray-700 dark:bg-gray-800"
                     >
                         <button
                             type="button"
                             wire:click="$set('viewMode', 'grid')"
-                            class="p-1 rounded-md transition-colors {{ $viewMode === 'grid' ? 'bg-white dark:bg-gray-700 text-primary-600 shadow-2xs' : 'text-gray-400 hover:text-gray-700' }}"
-                            title="Visualização em Grid"
+                            class="inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors {{ $viewMode === 'grid' ? 'bg-white dark:bg-gray-700 text-primary-600 shadow-2xs' : 'text-gray-400 hover:text-gray-700 dark:hover:text-gray-200' }}"
+                            title="Studio em Grid"
                         >
                             <x-filament::icon
                                 icon="heroicon-o-squares-2x2"
                                 class="h-4 w-4"
                             />
+                            <span class="hidden sm:inline">Grid</span>
                         </button>
                         <button
                             type="button"
-                            wire:click="$set('viewMode', 'table')"
-                            class="p-1 rounded-md transition-colors {{ $viewMode === 'table' ? 'bg-white dark:bg-gray-700 text-primary-600 shadow-2xs' : 'text-gray-400 hover:text-gray-700' }}"
-                            title="Visualização em Lista"
+                            wire:click="$set('viewMode', 'list')"
+                            class="inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors {{ $viewMode === 'list' ? 'bg-white dark:bg-gray-700 text-primary-600 shadow-2xs' : 'text-gray-400 hover:text-gray-700 dark:hover:text-gray-200' }}"
+                            title="Studio em Lista"
                         >
                             <x-filament::icon
                                 icon="heroicon-o-list-bullet"
                                 class="h-4 w-4"
                             />
+                            <span class="hidden sm:inline">Lista</span>
                         </button>
+                        @if ($supportsTable)
+                            <button
+                                type="button"
+                                wire:click="$set('viewMode', 'table')"
+                                class="inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors {{ $viewMode === 'table' ? 'bg-white dark:bg-gray-700 text-primary-600 shadow-2xs' : 'text-gray-400 hover:text-gray-700 dark:hover:text-gray-200' }}"
+                                title="Visualização em Tabela"
+                            >
+                                <x-filament::icon
+                                    icon="heroicon-o-table-cells"
+                                    class="h-4 w-4"
+                                />
+                                <span class="hidden sm:inline">Tabela</span>
+                            </button>
+                        @endif
                     </div>
 
                     {{-- Limpar Filtros --}}
-                    @if ($selectedEvent !== 'all' || $selectedStatus !== 'all' || filled($search))
+                    @if (! ($viewMode === 'table' && $supportsTable) && ($selectedEvent !== 'all' || $selectedStatus !== 'all' || filled($studioSearch)))
                         <button
                             type="button"
-                            wire:click="$set('search', ''); $set('selectedEvent', 'all'); $set('selectedStatus', 'all');"
-                            class="text-danger-600 dark:text-danger-400 inline-flex items-center gap-1 px-2 py-1 text-xs hover:underline"
+                            wire:click="$set('studioSearch', ''); $set('selectedEvent', 'all'); $set('selectedStatus', 'all');"
+                            class="text-danger-600 dark:text-danger-400 inline-flex cursor-pointer items-center gap-1 px-2 py-1 text-xs hover:underline"
                         >
                             <x-filament::icon
                                 icon="heroicon-o-arrow-path"
@@ -257,8 +288,13 @@
         </div>
 
         {{-- ======================================================== --}}
-        {{-- 3. SEÇÕES DE TEMPLATES AGRUPADOS POR EVENTO              --}}
+        {{-- 3. CONTEÚDO: TABELA FILAMENT OU SEÇÕES DO STUDIO         --}}
         {{-- ======================================================== --}}
+        @if ($viewMode === 'table' && $supportsTable)
+            <div>
+                {{ $this->table }}
+            </div>
+        @else
         <div class="space-y-6">
             @forelse ($sections as $section)
                 <div
@@ -642,6 +678,7 @@
                 </div>
             @endforelse
         </div>
+        @endif
 
         {{-- ======================================================== --}}
         {{-- 4. MODAL DE PRÉ-VISUALIZAÇÃO AO VIVO EM TELA CHEIA       --}}

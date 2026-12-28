@@ -2,10 +2,12 @@
 
 declare(strict_types=1);
 
+use A21ns1g4ts\FilamentEmailTemplate\Clusters\EmailTemplatesCluster;
 use A21ns1g4ts\FilamentEmailTemplate\FilamentEmailTemplatePlugin;
 use A21ns1g4ts\FilamentEmailTemplate\Models\EmailTemplate;
 use A21ns1g4ts\FilamentEmailTemplate\Pages\EmailTemplateStudioPage;
 use A21ns1g4ts\FilamentEmailTemplate\Resources\EmailTemplateResource;
+use A21ns1g4ts\FilamentEmailTemplate\Resources\EmailTemplateResource\Pages\ListEmailTemplates;
 use A21ns1g4ts\FilamentEmailTemplate\Services\EmailTemplateCatalog;
 use A21ns1g4ts\FilamentEmailTemplate\Services\EmailTemplateRenderer;
 use A21ns1g4ts\FilamentEmailTemplate\Services\HtmlBeautifierService;
@@ -167,23 +169,39 @@ it('bundles unlayer pt-BR translations in the package', function (): void {
         ->and(json_decode((string) file_get_contents($path), true))->toBeArray();
 });
 
-it('registers the studio page through plugin and respects registerStudio(false)', function (): void {
-    $panelWithStudio = Panel::make()->id('with-studio')->plugin(FilamentEmailTemplatePlugin::make());
-    $panelWithoutStudio = Panel::make()->id('without-studio')->plugin(FilamentEmailTemplatePlugin::make()->registerStudio(false));
+it('registers only the unified resource by default and allows opting into standalone studio and cluster', function (): void {
+    $panelDefault = Panel::make()->id('default-unified')->plugin(FilamentEmailTemplatePlugin::make());
+    $panelWithCluster = Panel::make()->id('with-cluster')->plugin(
+        FilamentEmailTemplatePlugin::make()
+            ->useCluster(true)
+            ->registerStudio(true)
+    );
     $panelWithoutPlugin = Panel::make()->id('no-plugin');
 
-    expect($panelWithStudio->getPages())->toContain(EmailTemplateStudioPage::class)
-        ->and($panelWithoutStudio->getPages())->not->toContain(EmailTemplateStudioPage::class)
-        ->and($panelWithoutPlugin->getPages())->not->toContain(EmailTemplateStudioPage::class);
+    expect($panelDefault->getResources())->toContain(EmailTemplateResource::class)
+        ->and($panelDefault->getPages())->not->toContain(EmailTemplateStudioPage::class)
+        ->and($panelDefault->getPages())->not->toContain(EmailTemplatesCluster::class)
+        ->and($panelWithCluster->getPages())->toContain(EmailTemplatesCluster::class)
+        ->and($panelWithCluster->getPages())->toContain(EmailTemplateStudioPage::class)
+        ->and($panelWithCluster->getClusteredComponents(EmailTemplatesCluster::class))->toContain(EmailTemplateStudioPage::class)
+        ->and($panelWithCluster->getClusteredComponents(EmailTemplatesCluster::class))->toContain(EmailTemplateResource::class)
+        ->and($panelWithoutPlugin->getPages())->not->toContain(EmailTemplateStudioPage::class)
+        ->and($panelWithoutPlugin->getPages())->not->toContain(EmailTemplatesCluster::class);
 });
 
-it('computes studio metrics, groups sections, filters, and manages preview/actions', function (): void {
-    $panel = Panel::make()->id('studio-test')->plugin(FilamentEmailTemplatePlugin::make());
+it('unifies studio and table view modes on ListEmailTemplates with metrics, filtering, and actions', function (): void {
+    $panel = Panel::make()->id('studio-test')->plugin(
+        FilamentEmailTemplatePlugin::make()->defaultViewMode('table')
+    );
     Filament::registerPanel($panel);
     Filament::setCurrentPanel($panel);
 
-    $page = new EmailTemplateStudioPage;
+    $page = new ListEmailTemplates;
     $page->mount();
+
+    expect($page->viewMode)->toBe('table');
+
+    $page->viewMode = 'grid';
 
     $metrics = $page->getMetricsProperty();
     expect($metrics['total'])->toBe(4)
@@ -195,11 +213,11 @@ it('computes studio metrics, groups sections, filters, and manages preview/actio
     expect($sections->has('auth.email-verification'))->toBeTrue()
         ->and($sections['auth.email-verification']['has_default'])->toBeTrue();
 
-    $page->search = 'redefinição';
+    $page->studioSearch = 'redefinição';
     expect($page->getSectionsProperty())->toHaveCount(1)
         ->and($page->getSectionsProperty()->has('auth.password-reset'))->toBeTrue();
 
-    $page->search = '';
+    $page->studioSearch = '';
     $verify = EmailTemplate::query()->where('event_key', 'auth.email-verification')->firstOrFail();
 
     // Blocking toggle on active default
@@ -231,4 +249,44 @@ it('computes studio metrics, groups sections, filters, and manages preview/actio
 
     $page->closePreview();
     expect($page->getActivePreviewTemplate())->toBeNull();
+});
+
+it('supports custom protection rules via protectUsing callback', function (): void {
+    $plugin = FilamentEmailTemplatePlugin::make()
+        ->protectUsing(fn (EmailTemplate $record): bool => str_starts_with((string) $record->event_key, 'locked.'));
+
+    $locked = new EmailTemplate(['is_system' => false, 'event_key' => 'locked.invoice']);
+    $system = new EmailTemplate(['is_system' => true, 'event_key' => 'auth.password-reset']);
+
+    expect($plugin->isProtectedSystemTemplate($locked))->toBeTrue()
+        ->and($plugin->isProtectedSystemTemplate($system))->toBeFalse();
+});
+
+it('supports per-panel model, dynamic sample variables, custom syncDefaults, and non-scoped tables', function (): void {
+    config()->set('filament-email-template.use_scope_columns', false);
+
+    $syncedForce = null;
+    $plugin = FilamentEmailTemplatePlugin::make()
+        ->model(EmailTemplate::class)
+        ->useScopeColumns(false)
+        ->sampleVariablesUsing(fn (): array => ['prefeitura' => ['nome' => 'Prefeitura Teste']])
+        ->syncDefaultsUsing(function (bool $force) use (&$syncedForce): array {
+            $syncedForce = $force;
+
+            return ['created' => 2, 'updated' => 1];
+        })
+        ->canAccessUsing(fn (): bool => false);
+
+    $panel = Panel::make()->id('custom-hooks')->plugin($plugin);
+    Filament::registerPanel($panel);
+    Filament::setCurrentPanel($panel);
+
+    $instance = new EmailTemplate(['name' => 'No Scope']);
+
+    expect(array_key_exists('scope', $instance->getAttributes()))->toBeFalse()
+        ->and($plugin->usesScopeColumns())->toBeFalse()
+        ->and($plugin->getSampleVariables())->toBe(['prefeitura' => ['nome' => 'Prefeitura Teste']])
+        ->and($plugin->syncDefaults(true))->toBe(['created' => 2, 'updated' => 1])
+        ->and($syncedForce)->toBeTrue()
+        ->and(EmailTemplateResource::canAccess())->toBeFalse();
 });
